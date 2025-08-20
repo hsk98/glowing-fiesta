@@ -1,0 +1,95 @@
+{
+  "Rules": [
+    {
+      "ID": "WhatsAppCRMBackupLifecycle",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": ""
+      },
+      "Transitions": [
+        {
+          "Days": 30,
+          "StorageClass": "STANDARD_IA"
+        },
+        {
+          "Days": 90,
+          "StorageClass": "GLACIER"
+        },
+        {
+          "Days": 365,
+          "StorageClass": "DEEP_ARCHIVE"
+        }
+      ],
+      "Expiration": {
+        "Days": 2555
+      },
+      "NoncurrentVersionTransitions": [
+        {
+          "NoncurrentDays": 30,
+          "StorageClass": "STANDARD_IA"
+        },
+        {
+          "NoncurrentDays": 90,
+          "StorageClass": "GLACIER"
+        }
+      ],
+      "NoncurrentVersionExpiration": {
+        "NoncurrentDays": 365
+      },
+      "AbortIncompleteMultipartUpload": {
+        "DaysAfterInitiation": 7
+      }
+    },
+    {
+      "ID": "DeleteDailyBackupsAfter90Days",
+      "Status": "Enabled",
+      "Filter": {
+        "And": {
+          "Tags": [
+            {
+              "Key": "backup-type",
+              "Value": "daily"
+            }
+          ]
+        }
+      },
+      "Expiration": {
+        "Days": 90
+      }
+    },
+    {
+      "ID": "DeleteWeeklyBackupsAfter1Year",
+      "Status": "Enabled",
+      "Filter": {
+        "And": {
+          "Tags": [
+            {
+              "Key": "backup-type",
+              "Value": "weekly"
+            }
+          ]
+        }
+      },
+      "Expiration": {
+        "Days": 365
+      }
+    },
+    {
+      "ID": "KeepMonthlyBackupsFor7Years",
+      "Status": "Enabled",
+      "Filter": {
+        "And": {
+          "Tags": [
+            {
+              "Key": "backup-type",
+              "Value": "monthly"
+            }
+          ]
+        }
+      },
+      "Expiration": {
+        "Days": 2555
+      }
+    }
+  ]
+}

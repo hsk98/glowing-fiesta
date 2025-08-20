@@ -1,0 +1,101 @@
+# Railway Deployment Configuration
+# This file defines how to deploy the WhatsApp CRM system on Railway
+
+services:
+  # Backend API Service
+  backend:
+    source: .
+    dockerfile: Dockerfile
+    target: production
+    environment:
+      - NODE_ENV=production
+      - PORT=${{railway.PORT}}
+      - DATABASE_URL=${{Postgres.DATABASE_URL}}
+      - REDIS_URL=${{Redis.REDIS_URL}}
+      - JWT_SECRET=${{railway.JWT_SECRET}}
+      - ENCRYPTION_KEY=${{railway.ENCRYPTION_KEY}}
+      - EVOLUTION_API_KEY=${{railway.EVOLUTION_API_KEY}}
+      - BITRIX24_WEBHOOK_URL=${{railway.BITRIX24_WEBHOOK_URL}}
+      - SENTRY_DSN=${{railway.SENTRY_DSN}}
+      - SLACK_WEBHOOK_URL=${{railway.SLACK_WEBHOOK_URL}}
+      - SMTP_HOST=${{railway.SMTP_HOST}}
+      - SMTP_PORT=${{railway.SMTP_PORT}}
+      - SMTP_USER=${{railway.SMTP_USER}}
+      - SMTP_PASSWORD=${{railway.SMTP_PASSWORD}}
+      - AWS_ACCESS_KEY_ID=${{railway.AWS_ACCESS_KEY_ID}}
+      - AWS_SECRET_ACCESS_KEY=${{railway.AWS_SECRET_ACCESS_KEY}}
+      - S3_BUCKET=${{railway.S3_BUCKET}}
+    healthcheck:
+      path: "/health"
+      interval: 30
+      timeout: 10
+      retries: 3
+    scaling:
+      min: 1
+      max: 5
+      target_cpu: 70
+      target_memory: 80
+
+  # Frontend Service (if separate)
+  frontend:
+    source: ./frontend
+    dockerfile: frontend/Dockerfile
+    environment:
+      - NODE_ENV=production
+      - REACT_APP_API_URL=https://${{backend.railway.app}}
+      - REACT_APP_SENTRY_DSN=${{railway.REACT_APP_SENTRY_DSN}}
+    healthcheck:
+      path: "/"
+      interval: 30
+      timeout: 10
+      retries: 3
+
+# Database services (Railway managed)
+databases:
+  postgres:
+    type: postgresql
+    version: "15"
+    plan: "starter"  # Can be upgraded to hobby/pro
+    
+  redis:
+    type: redis
+    version: "7"
+    plan: "starter"
+
+# Environment variables template
+environment:
+  # Database (automatically provided by Railway)
+  DATABASE_URL: ${{Postgres.DATABASE_URL}}
+  REDIS_URL: ${{Redis.REDIS_URL}}
+  
+  # Application secrets (set in Railway dashboard)
+  JWT_SECRET: # Generate with: openssl rand -base64 64
+  ENCRYPTION_KEY: # Generate with: openssl rand -base64 32
+  
+  # API Keys
+  EVOLUTION_API_KEY: # Your Evolution API key
+  BITRIX24_WEBHOOK_URL: # Your Bitrix24 webhook URL
+  
+  # Error tracking
+  SENTRY_DSN: # Your Sentry DSN
+  REACT_APP_SENTRY_DSN: # Your frontend Sentry DSN
+  
+  # Notifications
+  SLACK_WEBHOOK_URL: # Your Slack webhook URL
+  
+  # Email configuration
+  SMTP_HOST: # SMTP server host
+  SMTP_PORT: 587
+  SMTP_USER: # SMTP username
+  SMTP_PASSWORD: # SMTP password
+  ALERT_EMAIL_TO: # Alert recipient email
+  
+  # AWS S3 (for backups)
+  AWS_ACCESS_KEY_ID: # AWS access key
+  AWS_SECRET_ACCESS_KEY: # AWS secret key
+  S3_BUCKET: # S3 bucket name for backups
+  
+  # Feature flags
+  ENABLE_MONITORING: "true"
+  ENABLE_BACKUPS: "true"
+  ENABLE_ALERTS: "true"

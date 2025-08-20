@@ -1,0 +1,304 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: whatsapp-crm-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-whatsapp_crm}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d
+    networks:
+      - whatsapp-crm-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-whatsapp_crm}"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Redis for Message Queue and Caching
+  redis:
+    image: redis:7-alpine
+    container_name: whatsapp-crm-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-redispassword}
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    networks:
+      - whatsapp-crm-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "--no-auth-warning", "-a", "${REDIS_PASSWORD:-redispassword}", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Evolution API for WhatsApp
+  evolution-api:
+    image: davidsongomes/evolution-api:latest
+    container_name: whatsapp-crm-evolution
+    restart: unless-stopped
+    ports:
+      - "${EVOLUTION_PORT:-8080}:8080"
+    environment:
+      # Server Configuration
+      SERVER_TYPE: http
+      SERVER_PORT: 8080
+      
+      # CORS
+      CORS_ORIGIN: "*"
+      CORS_METHODS: "GET,POST,PUT,DELETE"
+      CORS_CREDENTIALS: true
+      
+      # Database
+      DATABASE_ENABLED: true
+      DATABASE_CONNECTION_URI: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-whatsapp_crm}
+      DATABASE_CONNECTION_CLIENT_NAME: evolution_api
+      
+      # Redis
+      REDIS_ENABLED: true
+      REDIS_URI: redis://:${REDIS_PASSWORD:-redispassword}@redis:6379
+      REDIS_PREFIX_KEY: evolution_api
+      
+      # Authentication
+      AUTHENTICATION_TYPE: apikey
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY:-your-secure-api-key}
+      AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES: true
+      
+      # Language
+      LANGUAGE: en
+      
+      # Log
+      LOG_LEVEL: ERROR
+      LOG_COLOR: true
+      LOG_BAILEYS: error
+      
+      # Instance settings
+      DEL_INSTANCE: false
+      DEL_TEMP_INSTANCES: true
+      
+      # Webhook
+      WEBHOOK_GLOBAL_URL: http://backend:3000/api/webhooks/evolution
+      WEBHOOK_GLOBAL_ENABLED: true
+      WEBHOOK_GLOBAL_WEBHOOK_BY_EVENTS: false
+      
+      # QR Code
+      QRCODE_LIMIT: 30
+      QRCODE_COLOR: "#198754"
+      
+      # Provider settings
+      PROVIDER_ENABLED: false
+      PROVIDER_HOST: 127.0.0.1
+      PROVIDER_PORT: 5656
+      PROVIDER_PREFIX: evolution
+      
+      # Cache
+      CACHE_REDIS_ENABLED: true
+      CACHE_REDIS_URI: redis://:${REDIS_PASSWORD:-redispassword}@redis:6379
+      CACHE_REDIS_PREFIX_KEY: evolution_cache
+      CACHE_REDIS_TTL: 604800
+      CACHE_LOCAL_ENABLED: false
+    volumes:
+      - evolution_instances:/evolution/instances
+      - evolution_store:/evolution/store
+    networks:
+      - whatsapp-crm-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Backend API Server
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: development
+    container_name: whatsapp-crm-backend
+    restart: unless-stopped
+    ports:
+      - "${BACKEND_PORT:-3000}:3000"
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      
+      # Database
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-whatsapp_crm}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-whatsapp_crm}
+      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      
+      # Redis
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redispassword}@redis:6379
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redispassword}
+      
+      # JWT
+      JWT_SECRET: ${JWT_SECRET:-your-super-secret-jwt-key-change-in-production}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      
+      # Evolution API
+      EVOLUTION_API_URL: http://evolution-api:8080
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:-your-secure-api-key}
+      
+      # CORS
+      CORS_ORIGIN: http://frontend:3001,http://localhost:3001
+      
+      # Logging
+      LOG_LEVEL: debug
+      
+      # Email (optional)
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      
+      # Webhook URL (for external services)
+      WEBHOOK_BASE_URL: http://localhost:3000
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+      - backend_uploads:/app/uploads
+    networks:
+      - whatsapp-crm-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      evolution-api:
+        condition: service_healthy
+    command: npm run dev
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Frontend React Development Server
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: development
+    container_name: whatsapp-crm-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3001}:3001"
+    environment:
+      NODE_ENV: development
+      PORT: 3001
+      CHOKIDAR_USEPOLLING: true
+      WATCHPACK_POLLING: true
+      
+      # API Configuration
+      VITE_API_BASE_URL: http://localhost:${BACKEND_PORT:-3000}
+      VITE_SOCKET_URL: http://localhost:${BACKEND_PORT:-3000}
+      
+      # App Configuration
+      VITE_APP_NAME: WhatsApp CRM
+      VITE_APP_VERSION: 1.0.0
+      VITE_APP_DESCRIPTION: Professional WhatsApp CRM integration with Bitrix24
+      
+      # Feature Flags
+      VITE_ENABLE_ANALYTICS: false
+      VITE_ENABLE_DEBUG_MODE: true
+      VITE_ENABLE_MOCK_API: false
+      
+      # Development Settings
+      VITE_LOG_LEVEL: debug
+      VITE_ENABLE_HOT_RELOAD: true
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/dist
+    networks:
+      - whatsapp-crm-network
+    depends_on:
+      - backend
+    command: npm run dev
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Database Administration (optional)
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: whatsapp-crm-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@example.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin}
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+    ports:
+      - "${PGADMIN_PORT:-5050}:80"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    networks:
+      - whatsapp-crm-network
+    depends_on:
+      - postgres
+    profiles:
+      - admin
+
+  # Redis Commander (optional)
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: whatsapp-crm-redis-commander
+    restart: unless-stopped
+    environment:
+      REDIS_HOSTS: local:redis:6379:0:${REDIS_PASSWORD:-redispassword}
+      HTTP_USER: ${REDIS_COMMANDER_USER:-admin}
+      HTTP_PASSWORD: ${REDIS_COMMANDER_PASSWORD:-admin}
+    ports:
+      - "${REDIS_COMMANDER_PORT:-8081}:8081"
+    networks:
+      - whatsapp-crm-network
+    depends_on:
+      - redis
+    profiles:
+      - admin
+
+# Named volumes for data persistence
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  evolution_instances:
+    driver: local
+  evolution_store:
+    driver: local
+  backend_uploads:
+    driver: local
+  pgadmin_data:
+    driver: local
+
+# Custom network
+networks:
+  whatsapp-crm-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

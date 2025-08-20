@@ -1,0 +1,309 @@
+# Prometheus Alerting Rules for WhatsApp-Bitrix24 Integration
+
+groups:
+  # Infrastructure Alerts
+  - name: infrastructure
+    rules:
+      # High CPU usage
+      - alert: HighCPUUsage
+        expr: 100 - (avg by(instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 80
+        for: 5m
+        labels:
+          severity: warning
+          service: system
+        annotations:
+          summary: "High CPU usage detected"
+          description: "CPU usage is above 80% for more than 5 minutes on {{ $labels.instance }}"
+
+      # High memory usage
+      - alert: HighMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+          service: system
+        annotations:
+          summary: "High memory usage detected"
+          description: "Memory usage is above 85% for more than 5 minutes on {{ $labels.instance }}"
+
+      # Low disk space
+      - alert: LowDiskSpace
+        expr: (1 - (node_filesystem_avail_bytes / node_filesystem_size_bytes)) * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+          service: system
+        annotations:
+          summary: "Low disk space detected"
+          description: "Disk usage is above 85% on {{ $labels.device }} ({{ $labels.instance }})"
+
+      # Critical disk space
+      - alert: CriticalDiskSpace
+        expr: (1 - (node_filesystem_avail_bytes / node_filesystem_size_bytes)) * 100 > 95
+        for: 2m
+        labels:
+          severity: critical
+          service: system
+        annotations:
+          summary: "Critical disk space detected"
+          description: "Disk usage is above 95% on {{ $labels.device }} ({{ $labels.instance }})"
+
+  # Application Alerts
+  - name: application
+    rules:
+      # Service down
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: "{{ $labels.job }}"
+        annotations:
+          summary: "Service {{ $labels.job }} is down"
+          description: "Service {{ $labels.job }} on {{ $labels.instance }} has been down for more than 1 minute"
+
+      # High HTTP error rate
+      - alert: HighHTTPErrorRate
+        expr: rate(http_requests_total{status=~"5.."}[5m]) / rate(http_requests_total[5m]) * 100 > 5
+        for: 5m
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: "High HTTP error rate detected"
+          description: "HTTP 5xx error rate is above 5% for more than 5 minutes on {{ $labels.instance }}"
+
+      # High response time
+      - alert: HighResponseTime
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 2
+        for: 5m
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: "High response time detected"
+          description: "95th percentile response time is above 2 seconds for more than 5 minutes on {{ $labels.instance }}"
+
+      # Low API availability
+      - alert: LowAPIAvailability
+        expr: (rate(http_requests_total{status!~"5.."}[5m]) / rate(http_requests_total[5m])) * 100 < 99
+        for: 10m
+        labels:
+          severity: warning
+          service: api
+        annotations:
+          summary: "Low API availability"
+          description: "API availability is below 99% for more than 10 minutes on {{ $labels.instance }}"
+
+  # Database Alerts
+  - name: database
+    rules:
+      # PostgreSQL down
+      - alert: PostgreSQLDown
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: postgresql
+        annotations:
+          summary: "PostgreSQL is down"
+          description: "PostgreSQL database is down on {{ $labels.instance }}"
+
+      # High database connections
+      - alert: HighDatabaseConnections
+        expr: pg_stat_database_numbackends / pg_settings_max_connections * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+          service: postgresql
+        annotations:
+          summary: "High database connections"
+          description: "Database connections are above 80% of max on {{ $labels.instance }}"
+
+      # Long running transactions
+      - alert: LongRunningTransactions
+        expr: pg_stat_activity_max_tx_duration > 300
+        for: 5m
+        labels:
+          severity: warning
+          service: postgresql
+        annotations:
+          summary: "Long running transactions detected"
+          description: "Long running transactions (>5 minutes) detected on {{ $labels.instance }}"
+
+      # Database replication lag
+      - alert: DatabaseReplicationLag
+        expr: pg_stat_replication_lag_seconds > 300
+        for: 5m
+        labels:
+          severity: warning
+          service: postgresql
+        annotations:
+          summary: "Database replication lag"
+          description: "Database replication lag is above 5 minutes on {{ $labels.instance }}"
+
+  # Redis Alerts
+  - name: redis
+    rules:
+      # Redis down
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: redis
+        annotations:
+          summary: "Redis is down"
+          description: "Redis instance is down on {{ $labels.instance }}"
+
+      # High Redis memory usage
+      - alert: HighRedisMemoryUsage
+        expr: redis_memory_used_bytes / redis_memory_max_bytes * 100 > 90
+        for: 5m
+        labels:
+          severity: warning
+          service: redis
+        annotations:
+          summary: "High Redis memory usage"
+          description: "Redis memory usage is above 90% on {{ $labels.instance }}"
+
+      # High Redis connection count
+      - alert: HighRedisConnections
+        expr: redis_connected_clients > 100
+        for: 5m
+        labels:
+          severity: warning
+          service: redis
+        annotations:
+          summary: "High Redis connection count"
+          description: "Redis has more than 100 connected clients on {{ $labels.instance }}"
+
+  # WhatsApp CRM Specific Alerts
+  - name: whatsapp_crm
+    rules:
+      # High message processing time
+      - alert: HighMessageProcessingTime
+        expr: histogram_quantile(0.95, rate(whatsapp_message_processing_duration_seconds_bucket[5m])) > 10
+        for: 5m
+        labels:
+          severity: warning
+          service: whatsapp
+        annotations:
+          summary: "High message processing time"
+          description: "95th percentile message processing time is above 10 seconds"
+
+      # Low message throughput
+      - alert: LowMessageThroughput
+        expr: rate(whatsapp_messages_processed_total[5m]) < 0.5
+        for: 10m
+        labels:
+          severity: warning
+          service: whatsapp
+        annotations:
+          summary: "Low message throughput"
+          description: "Message throughput is below 0.5 messages/second for more than 10 minutes"
+
+      # Failed WhatsApp connections
+      - alert: FailedWhatsAppConnections
+        expr: increase(whatsapp_connection_failures_total[5m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+          service: whatsapp
+        annotations:
+          summary: "Failed WhatsApp connections"
+          description: "More than 5 WhatsApp connection failures in the last 5 minutes"
+
+      # Bitrix24 integration failures
+      - alert: Bitrix24IntegrationFailures
+        expr: increase(bitrix24_api_failures_total[5m]) > 10
+        for: 5m
+        labels:
+          severity: warning
+          service: bitrix24
+        annotations:
+          summary: "Bitrix24 integration failures"
+          description: "More than 10 Bitrix24 API failures in the last 5 minutes"
+
+      # Queue size too large
+      - alert: LargeMessageQueue
+        expr: whatsapp_message_queue_size > 1000
+        for: 5m
+        labels:
+          severity: warning
+          service: whatsapp
+        annotations:
+          summary: "Large message queue detected"
+          description: "Message queue size is above 1000 messages"
+
+      # Evolution API instance disconnected
+      - alert: EvolutionAPIInstanceDisconnected
+        expr: evolution_api_instances_connected < evolution_api_instances_total * 0.8
+        for: 5m
+        labels:
+          severity: warning
+          service: evolution_api
+        annotations:
+          summary: "Evolution API instances disconnected"
+          description: "Less than 80% of Evolution API instances are connected"
+
+  # SSL Certificate Alerts
+  - name: ssl_certificates
+    rules:
+      # SSL certificate expiring soon
+      - alert: SSLCertificateExpiringSoon
+        expr: probe_ssl_earliest_cert_expiry - time() < 86400 * 30
+        for: 1h
+        labels:
+          severity: warning
+          service: ssl
+        annotations:
+          summary: "SSL certificate expiring soon"
+          description: "SSL certificate for {{ $labels.instance }} expires in less than 30 days"
+
+      # SSL certificate expired
+      - alert: SSLCertificateExpired
+        expr: probe_ssl_earliest_cert_expiry - time() < 0
+        for: 1m
+        labels:
+          severity: critical
+          service: ssl
+        annotations:
+          summary: "SSL certificate expired"
+          description: "SSL certificate for {{ $labels.instance }} has expired"
+
+  # Business Logic Alerts
+  - name: business_logic
+    rules:
+      # High customer response time
+      - alert: HighCustomerResponseTime
+        expr: avg_over_time(whatsapp_customer_response_time_seconds[1h]) > 3600
+        for: 30m
+        labels:
+          severity: warning
+          service: customer_service
+        annotations:
+          summary: "High customer response time"
+          description: "Average customer response time is above 1 hour"
+
+      # Low customer satisfaction
+      - alert: LowCustomerSatisfaction
+        expr: avg_over_time(customer_satisfaction_score[24h]) < 4.0
+        for: 1h
+        labels:
+          severity: warning
+          service: customer_service
+        annotations:
+          summary: "Low customer satisfaction"
+          description: "Average customer satisfaction score is below 4.0 in the last 24 hours"
+
+      # High conversation abandonment rate
+      - alert: HighConversationAbandonmentRate
+        expr: rate(conversations_abandoned_total[1h]) / rate(conversations_started_total[1h]) * 100 > 20
+        for: 30m
+        labels:
+          severity: warning
+          service: customer_service
+        annotations:
+          summary: "High conversation abandonment rate"
+          description: "Conversation abandonment rate is above 20%"
